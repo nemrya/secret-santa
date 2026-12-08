@@ -107,6 +107,11 @@ create or replace function app.lists_open() returns boolean
 language sql stable security definer set search_path = public, pg_temp as
 $$ select (select drawn_at is not null from public.game where id = 1) and now() >= app.unlock_at() $$;
 
+-- Lists can be edited until the cutoff (the same moment adding players closes), or until they unlock if that is sooner.
+create or replace function app.lists_locked() returns boolean
+language sql stable security definer set search_path = public, pg_temp as
+$$ select now() >= (select add_cutoff from public.game where id = 1) or app.lists_open() $$;
+
 create or replace function app.revealed() returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select app.lists_open() and (
@@ -217,13 +222,15 @@ begin
     'game', jsonb_build_object('started', g.started_at is not null, 'started_at', g.started_at,
                                'drawn', g.drawn_at is not null, 'drawn_at', g.drawn_at,
                                'exchange_at', g.exchange_at, 'unlock_at', app.unlock_at(), 'guess_end', app.guess_end(),
-                               'lists_open', v_open, 'revealed', v_rev, 'can_add', now() < g.add_cutoff, 'now', now()),
+                               'lists_open', v_open, 'revealed', v_rev, 'can_add', now() < g.add_cutoff,
+                               'lists_locked', app.lists_locked(), 'cutoff_at', g.add_cutoff, 'now', now()),
     'players', (
       select coalesce(jsonb_agg(
         jsonb_build_object('id', p.id, 'name', p.name, 'registered', p.registered_at is not null, 'in_draw', app.in_draw(p.id))
         || case when me.is_organizer then jsonb_build_object(
              'email', p.email, 'spouse_id', p.spouse_id, 'is_organizer', p.is_organizer,
              'has_account', exists (select 1 from auth.users u where lower(u.email) = p.email),
+             'lists_edited_at', (select l.updated_at from public.lists l where l.player_id = p.id),
              'guess_done', exists (select 1 from public.guess_done d where d.guesser_id = p.id))
            else '{}'::jsonb end
         order by p.created_at, p.name), '[]'::jsonb)
@@ -281,7 +288,7 @@ begin
   return out;
 end $$;
 
--- Finish registration, or edit lists before the draw.
+-- Finish registration, or edit lists until the cutoff.
 create or replace function public.save_lists(p_main text[], p_sub text[]) returns boolean
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare me public.players := app.me(); m text[]; s text[];
@@ -289,7 +296,10 @@ begin
   if (select started_at from public.game where id = 1) is null and not me.is_organizer then
     raise exception 'The game has not started yet.';
   end if;
-  if app.in_draw(me.id) then raise exception 'Lists cannot be changed after the draw.'; end if;
+  -- Editing existing lists stops at the cutoff. A newly added player can still register with their first lists.
+  if app.lists_locked() and exists (select 1 from public.lists where player_id = me.id) then
+    raise exception 'Lists are locked. They could be edited until December 23.';
+  end if;
   m := app.clean3(p_main, 'Main list'); s := app.clean3(p_sub, 'Sub list');
   insert into public.lists (player_id, main, sub) values (me.id, m, s)
     on conflict (player_id) do update set main = excluded.main, sub = excluded.sub, updated_at = now();

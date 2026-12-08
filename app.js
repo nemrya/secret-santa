@@ -22,6 +22,7 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function tzOff(ms) { var o = {}; new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(ms)).forEach(function (x) { o[x.type] = +x.value; }); return Date.UTC(o.year, o.month - 1, o.day, o.hour % 24, o.minute, o.second) - Math.floor(ms / 1000) * 1000; }
 function centralToMs(str) { var m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(str || ""); if (!m) return NaN; var g = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]); return g - tzOff(g - tzOff(g)); }
 function msToCentralInput(ms) { var d = new Date(ms + tzOff(ms)); function z(n) { return (n < 10 ? "0" : "") + n; } return d.getUTCFullYear() + "-" + z(d.getUTCMonth() + 1) + "-" + z(d.getUTCDate()) + "T" + z(d.getUTCHours()) + ":" + z(d.getUTCMinutes()); }
+function fmtShort(t) { return new Date(t).toLocaleString("en-US", { timeZone: TZ, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
 function fmt(t) { return new Date(t).toLocaleString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " Central"; }
 function unlockMs() { return S ? Date.parse(S.game.unlock_at) : NaN; }
 function guessEndMs() { return S ? Date.parse(S.game.guess_end) : NaN; }
@@ -99,7 +100,8 @@ function rulesHtml() {
   + '<h3>Your Two Lists</h3><ul class="rules">'
   + '<li><b>Main list:</b> rank the three gifts you would most like, around $100. Order matters.</li>'
   + '<li><b>Sub list:</b> three smaller ideas, around $25 each. Any order.</li>'
-  + '<li>Be specific. Both lists stay hidden from everyone until ' + when + '.</li></ul>'
+  + '<li>Be specific. Both lists stay hidden from everyone until ' + when + '.</li>'
+  + '<li>You can edit your lists until Dec 23, 11:59 PM Central. After that they are locked.</li></ul>'
   + '<h3>How You Score</h3><div class="scroll"><table style="max-width:520px"><thead><tr><th>What you did</th><th style="text-align:right">Points</th></tr></thead><tbody>'
   + '<tr><td>Your main gift is #1 on their main list</td><td class="num">5</td></tr>'
   + '<tr><td>Your main gift is #2 on their main list</td><td class="num">3</td></tr>'
@@ -164,7 +166,7 @@ function viewRegister(me) {
   } else if (s === 2) {
     h += rulesHtml() + '<p><label><input type="checkbox" id="regRead" data-draft="read"' + (ui.draft.read ? " checked" : "") + '> I have read the rules.</label></p>';
   } else {
-    h += '<p>Fill in two lists: your top three for your main Santa, and three smaller ideas for your sub Santas. You can change them until the organizer runs the draw.</p>' + listForm(ui.draft, "regL");
+    h += '<p>Fill in two lists: your top three for your main Santa, and three smaller ideas for your sub Santas. You can change them until Dec 23, 11:59 PM Central.</p>' + listForm(ui.draft, "regL");
   }
   h += errHtml();
   h += '<p style="margin-top:18px">' + (s > 1 ? '<button class="btn ghost" data-act="regBack">Back</button> ' : '') + '<button class="btn" data-act="regNext">' + (s === 3 ? "Finish and join the exchange" : "Continue") + '</button></p>';
@@ -188,10 +190,10 @@ function viewHome(me) {
   return h + '</div><p class="lead" style="margin-top:18px">You will not see their lists before the exchange, so buy what you think they would love.</p>' + homeCd();
 }
 function viewMyList(me) {
-  var locked = me.in_draw, L = S.my_lists || { main: [], sub: [] }, h = '<h2>My Lists</h2>';
+  var locked = !!S.game.lists_locked, L = S.my_lists || { main: [], sub: [] }, h = '<h2>My Lists</h2>';
   if (locked || !ui.editList) {
     h += both(L);
-    h += locked ? '<p><span class="pill red">Locked</span> Lists cannot be changed after the draw.</p>' : '<p><button class="btn ghost" data-act="editList">Edit my lists</button></p><p class="lead">Only you can see this until 30 minutes before the exchange.</p>';
+    h += locked ? '<p><span class="pill red">Locked</span> Lists could be edited until Dec 23, 11:59 PM Central.</p>' : '<p><button class="btn ghost" data-act="editList">Edit my lists</button></p><p class="lead">You can edit your lists until Dec 23, 11:59 PM Central. Only you can see them until 30 minutes before the exchange.</p>';
   } else {
     h += listForm(ui.draft, "myL") + errHtml() + '<p><button class="btn" data-act="saveList">Save my lists</button> <button class="btn ghost" data-act="cancelList">Cancel</button></p>';
   }
@@ -263,14 +265,14 @@ function viewBoard(me) {
 }
 function viewOrganizer() {
   var G = S.game, drawn = G.drawn, missing = S.players.filter(function (p) { return !p.registered; });
-  var h = '<h2>Organizer</h2><p>You can see who has registered, but never a list or a match. The draw runs without showing you the results.</p>';
+  var h = '<h2>Organizer</h2><p>You can see who has registered and when each person last edited their lists, but never a list or a match. The draw runs without showing you the results.</p>';
   h += '<h3>Start the Game</h3>';
   if (G.started) h += '<p><span class="pill ok">Invitations sent</span> ' + esc(fmt(G.started_at)) + '. Each player registers from the link in their email.</p>';
   else h += '<fieldset class="radio"><legend>Kick-off</legend>'
     + '<label><input type="radio" name="kick" id="kickNo" value="no"' + (ui.kick !== "go" ? " checked" : "") + '><span><b>Not yet</b><small>Nobody has been emailed.</small></span></label>'
     + '<label><input type="radio" name="kick" id="kickGo" value="go"' + (ui.kick === "go" ? " checked" : "") + '><span><b>Kick off the game</b><small>Emails every player their registration link and opens registration.</small></span></label></fieldset>'
     + '<p><button class="btn" data-act="applyKick"' + (ui.kick !== "go" ? " disabled" : "") + '>Send the invitations</button></p>';
-  h += '<h3>Players</h3><div class="scroll"><table><thead><tr><th>Player</th><th>Username</th><th>Spouse</th><th>Status</th><th></th></tr></thead><tbody>';
+  h += '<h3>Players</h3><div class="scroll"><table><thead><tr><th>Player</th><th>Username</th><th>Spouse</th><th>Status</th><th>Lists last edited</th><th></th></tr></thead><tbody>';
   S.players.forEach(function (p) {
     var sp = p.spouse_id ? P(p.spouse_id) : null, status, btns = "";
     if (p.registered) status = drawn && !p.in_draw ? '<span class="pill wait">Registered, waiting for redraw</span>' : '<span class="pill ok">Registered, lists in</span>';
@@ -278,7 +280,7 @@ function viewOrganizer() {
     if (G.started && !p.registered && !p.is_organizer) btns += '<button class="btn ghost small" data-act="resendInvite" data-id="' + esc(p.id) + '">Resend invite</button> ';
     if (drawn && p.in_draw) btns += '<button class="btn ghost small" data-act="resendReady" data-id="' + esc(p.id) + '">Resend email</button> ';
     if (!p.in_draw && !p.is_organizer) btns += '<button class="btn ghost small" data-act="remove" data-id="' + esc(p.id) + '">Remove</button>';
-    h += '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.email) + '</td><td>' + (sp ? esc(first(sp.name)) : "") + '</td><td>' + status + '</td><td>' + btns + '</td></tr>';
+    h += '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.email) + '</td><td>' + (sp ? esc(first(sp.name)) : "") + '</td><td>' + status + '</td><td style="white-space:nowrap">' + (p.lists_edited_at ? esc(fmtShort(p.lists_edited_at)) + (drawn && p.in_draw && Date.parse(p.lists_edited_at) > Date.parse(G.drawn_at) ? ' <span class="pill wait">after draw</span>' : '') : '') + '</td><td>' + btns + '</td></tr>';
   });
   h += '</tbody></table></div>';
   if (G.can_add) {
@@ -297,7 +299,7 @@ function viewOrganizer() {
   } else {
     h += '<fieldset class="radio"><legend>Draw</legend>'
       + '<label><input type="radio" name="mode" id="modeOpen" value="open"' + (ui.mode === "open" ? " checked" : "") + '><span><b>Not yet</b><small>Players can still edit their lists.</small></span></label>'
-      + '<label><input type="radio" name="mode" id="modeLock" value="lock"' + (ui.mode === "lock" ? " checked" : "") + '><span><b>Run the draw</b><small>Everyone registered is matched at random and the emails go out. Their lists freeze. You can still add players afterwards, until Dec 23.</small></span></label></fieldset>';
+      + '<label><input type="radio" name="mode" id="modeLock" value="lock"' + (ui.mode === "lock" ? " checked" : "") + '><span><b>Run the draw</b><small>Everyone registered is matched at random and the emails go out. Lists stay editable, and players can still be added, until Dec 23.</small></span></label></fieldset>';
     if (missing.length) h += '<p><span class="pill wait">Not ready</span> Still waiting on ' + missing.map(function (p) { return esc(first(p.name)); }).join(", ") + '. Everyone invited must register before the draw, or be removed above.</p>';
     h += '<p><button class="btn" data-act="applyMode"' + (ui.mode !== "lock" || missing.length ? " disabled" : "") + '>Run the draw</button></p>';
   }
@@ -455,7 +457,7 @@ var A = {
   },
   remove: function (e) { var q = P(e.dataset.id); if (!q) return; modal('<h3>Remove ' + esc(q.name) + '?</h3><p>They will be taken out of this year\'s exchange' + (q.registered ? ' and their lists will be deleted' : '') + '.</p><p style="margin-top:16px"><button class="btn" data-act="confirmRemove" data-id="' + esc(q.id) + '">Remove</button> <button class="btn ghost" data-act="closeModal">Keep</button></p>'); },
   confirmRemove: function (e) { var id = e.dataset.id; modal(""); run(async function () { await rpc("remove_player", { p_id: id }); }); },
-  applyMode: function () { confirmBox("Run the draw?", "All " + S.players.length + " lists freeze and everyone is matched at random. You will not see the results. You can still add players afterwards, which means a redraw.", "Yes, run the draw", "confirmDraw"); },
+  applyMode: function () { confirmBox("Run the draw?", "All " + S.players.length + " players are matched at random. You will not see the results. You can still add players afterwards, which means a redraw.", "Yes, run the draw", "confirmDraw"); },
   applyRedraw: function () { confirmBox("Redraw everyone?", "Every player gets three new matches and a new email. Gifts already bought may no longer fit. This cannot be undone.", "Yes, redraw everyone", "confirmDraw"); },
   confirmDraw: function () {
     modal("");
