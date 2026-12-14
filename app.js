@@ -142,6 +142,14 @@ var PREF_KEYS = ["shirt", "pants", "shoe", "c_shirts", "c_socks", "c_pants", "c_
 var PREF_COLORS = [["c_shirts", "T-shirts"], ["c_socks", "Socks"], ["c_pants", "Pants"], ["c_accessories", "Accessories"]];
 function prefOf(id) { var a = (S && S.prefs) || []; for (var i = 0; i < a.length; i++) if (a[i].player_id === id) return a[i]; return null; }
 function hasPref(f) { return !!f && PREF_KEYS.some(function (k) { return !!f[k]; }); }
+/* Turns "navy, forest green, no yellow" into tidy chips, with a color dot when the word is a color the browser knows. */
+function colorChips(text) {
+  return String(text || "").split(/\s*(?:,|;|\/|\band\b)\s*/i).map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8).map(function (t) {
+    var neg = /^(no|not|never|avoid|anything but)\s+/i.test(t), css = t.replace(/^(no|not|never|avoid|anything but)\s+/i, "").toLowerCase().replace(/[^a-z]/g, "");
+    var known = css.length > 2 && ["inherit", "initial", "unset", "revert", "transparent", "currentcolor"].indexOf(css) < 0 && window.CSS && CSS.supports && CSS.supports("color", css);
+    return '<span class="chip' + (neg ? " neg" : "") + '">' + (known ? '<i style="background:' + css + '"></i>' : '') + esc(t) + '</span>';
+  }).join("");
+}
 function prefMini(id) {
   var f = prefOf(id); if (!hasPref(f)) return '<span class="lead">No sizes added yet</span>';
   var b = []; if (f.shirt) b.push("T-shirt " + esc(f.shirt)); if (f.pants) b.push("Pants " + esc(f.pants)); if (f.shoe) b.push("Shoe " + esc(f.shoe));
@@ -166,17 +174,17 @@ function viewPrefs(me) {
   if (ui.editPref) return h + '<h3>My Sizes</h3><p class="lead">Every field is optional. You can change these until Dec 23, 11:59 PM Central.</p>' + prefForm();
   if (S.prefs_locked) h += '<p><span class="pill red">Locked</span> Sizes and colors could be edited until Dec 23, 11:59 PM Central.</p>' + (!mine ? '<p><button class="btn ghost small" data-act="goPrefs">Add mine anyway</button></p>' : '');
   else h += hasPref(mine) ? '<p><span class="pill ok">Yours are in</span> &nbsp;<button class="btn ghost small" data-act="goPrefs">Edit my sizes</button></p>' : '<div class="note-box"><b>You have not added yours yet.</b> It takes a minute.<br><button class="btn small" data-act="goPrefs" style="margin-top:10px">Add my sizes</button></div>';
-  h += errHtml() + '<div class="xmas"><div class="lights" aria-hidden="true"></div><table class="xt"><thead><tr><th>Name</th><th>T-Shirt</th><th>Pants</th><th>Shoe</th><th>Favorite Colors</th><th>Please Avoid</th></tr></thead><tbody>';
+  h += errHtml() + '<div class="xmas"><div class="lights" aria-hidden="true"></div><table class="xt"><colgroup><col style="width:18%"><col style="width:10%"><col style="width:11%"><col style="width:9%"><col style="width:35%"><col style="width:17%"></colgroup><thead><tr><th>Name</th><th class="ctr">T-Shirt</th><th class="ctr">Pants</th><th class="ctr">Shoe</th><th>Favorite Colors</th><th>Please Avoid</th></tr></thead><tbody>';
   S.players.forEach(function (p) {
     var f = prefOf(p.id), nm = '<td class="nm">' + esc(p.name) + (p.id === me.id ? ' <span class="pill wait">you</span>' : '') + '</td>';
     if (!hasPref(f)) { h += '<tr>' + nm + '<td colspan="5" class="lead">Not filled in yet</td></tr>'; return; }
-    var cols = PREF_COLORS.filter(function (c) { return f[c[0]]; }).map(function (c) { return '<div class="cl"><b>' + c[1] + ':</b> ' + esc(f[c[0]]) + '</div>'; }).join("");
+    var cols = PREF_COLORS.filter(function (c) { return f[c[0]]; }).map(function (c) { return '<div class="cg"><span class="cgl">' + c[1] + '</span><span class="chips">' + colorChips(f[c[0]]) + '</span></div>'; }).join("");
     h += '<tr>' + nm
-      + '<td data-l="T-shirt">' + (f.shirt ? '<span class="orn">' + esc(f.shirt) + '</span>' : '<span class="lead">&ndash;</span>') + '</td>'
-      + '<td data-l="Pants"><span class="sz">' + (f.pants ? esc(f.pants) : '<span class="lead">&ndash;</span>') + '</span></td>'
-      + '<td data-l="Shoe"><span class="sz">' + (f.shoe ? esc(f.shoe) : '<span class="lead">&ndash;</span>') + '</span></td>'
+      + '<td class="ctr" data-l="T-shirt">' + (f.shirt ? '<span class="orn">' + esc(f.shirt) + '</span>' : '<span class="lead">&ndash;</span>') + '</td>'
+      + '<td class="ctr" data-l="Pants"><span class="sz">' + (f.pants ? esc(f.pants) : '<span class="lead">&ndash;</span>') + '</span></td>'
+      + '<td class="ctr" data-l="Shoe"><span class="sz">' + (f.shoe ? esc(f.shoe) : '<span class="lead">&ndash;</span>') + '</span></td>'
       + '<td data-l="Favorite colors">' + (cols || '<span class="lead">&ndash;</span>') + '</td>'
-      + '<td data-l="Please avoid">' + (f.avoid ? esc(f.avoid) : '<span class="lead">&ndash;</span>') + '</td></tr>';
+      + '<td class="av" data-l="Please avoid">' + (f.avoid ? esc(f.avoid) : '<span class="lead">&ndash;</span>') + '</td></tr>';
   });
   return h + '</tbody></table></div>';
 }
