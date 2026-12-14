@@ -9,7 +9,7 @@ var SITE = location.origin + location.pathname;
 var sb = null, session = null, S = null, lastJson = "", skew = 0, pending = false, lastKey = "", lastRefresh = 0;
 var ui = { authView: "signin", authEmail: "", recovery: false, tab: "home", step: 1,
            draft: { pw: "", pw2: "", read: false, list: ["", "", ""], sub: ["", "", ""] },
-           err: "", msg: "", addErr: "", link: null, mode: "open", kick: "no", editList: false, g: {}, opened: {}, busy: false, loadErr: "" };
+           err: "", msg: "", addErr: "", link: null, editPref: false, pf: {}, mode: "open", kick: "no", editList: false, g: {}, opened: {}, busy: false, loadErr: "" };
 
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function $(id) { return document.getElementById(id); }
@@ -95,6 +95,7 @@ function rulesHtml() {
   + '<h3>The Gifts</h3><ul class="rules">'
   + '<li>You buy for three people: one <b>main</b> ($100) and two <b>subs</b> ($25 each).</li>'
   + '<li>You shop without seeing their lists. Buy what you think they would love.</li>'
+  + '<li>Sizes and color preferences are on the <b>Sizes &amp; Colors</b> tab. Add yours so your Santas get it right.</li>'
   + '<li>Put a gift receipt with every gift.</li>'
   + '<li>Tell no one who you drew.</li></ul>'
   + '<h3>Your Two Lists</h3><ul class="rules">'
@@ -135,6 +136,50 @@ function pwFields() {
        + '<div class="field"><label for="regPw2">Confirm password</label><input id="regPw2" type="password" autocomplete="new-password" data-draft="pw2" value="' + esc(ui.draft.pw2) + '"></div>';
 }
 function pwErr() { if (ui.draft.pw.length < 8) return "Use a password with at least 8 characters."; if (ui.draft.pw !== ui.draft.pw2) return "The two passwords do not match."; return ""; }
+
+/* ---------- sizes and colors ---------- */
+var PREF_KEYS = ["shirt", "pants", "shoe", "c_shirts", "c_socks", "c_pants", "c_accessories", "avoid"];
+var PREF_COLORS = [["c_shirts", "T-shirts"], ["c_socks", "Socks"], ["c_pants", "Pants"], ["c_accessories", "Accessories"]];
+function prefOf(id) { var a = (S && S.prefs) || []; for (var i = 0; i < a.length; i++) if (a[i].player_id === id) return a[i]; return null; }
+function hasPref(f) { return !!f && PREF_KEYS.some(function (k) { return !!f[k]; }); }
+function prefMini(id) {
+  var f = prefOf(id); if (!hasPref(f)) return '<span class="lead">No sizes added yet</span>';
+  var b = []; if (f.shirt) b.push("T-shirt " + esc(f.shirt)); if (f.pants) b.push("Pants " + esc(f.pants)); if (f.shoe) b.push("Shoe " + esc(f.shoe));
+  return (b.length ? b.join(" &middot; ") : "Colors added") + '<br><span class="lead">More on the Sizes &amp; Colors tab</span>';
+}
+function prefBanner(me) {
+  if (hasPref(prefOf(me.id)) || S.prefs_locked) return "";
+  return '<div class="note-box" style="margin-top:22px"><b>Add your sizes and colors.</b> Your Santas can check them before they shop, so nothing has to go back.<br><button class="btn small" data-act="goPrefs" style="margin-top:10px">Add my sizes</button></div>';
+}
+function prefForm() {
+  var f = ui.pf, h = '<div class="row" style="align-items:start">'
+    + '<div class="field"><label for="pfShirt">T-shirt size</label><select id="pfShirt" data-pref="shirt"><option value="">Choose a size</option>' + ["XS", "S", "M", "L", "XL", "XXL"].map(function (z) { return '<option' + (f.shirt === z ? " selected" : "") + '>' + z + '</option>'; }).join("") + '</select></div>'
+    + '<div class="field"><label for="pfPants">Pant size</label><input id="pfPants" data-pref="pants" maxlength="12" inputmode="text" placeholder="32 or 32x30" value="' + esc(f.pants || "") + '"></div>'
+    + '<div class="field"><label for="pfShoe">Shoe size</label><input id="pfShoe" data-pref="shoe" maxlength="12" placeholder="10.5" value="' + esc(f.shoe || "") + '"></div></div>'
+    + '<h3>Colors You Like</h3><p class="lead">One short line each, such as &ldquo;navy, forest green, no yellow&rdquo;.</p>';
+  PREF_COLORS.forEach(function (c) { h += '<div class="field"><label for="pf_' + c[0] + '">' + c[1] + '</label><input id="pf_' + c[0] + '" data-pref="' + c[0] + '" maxlength="60" value="' + esc(f[c[0]] || "") + '"></div>'; });
+  h += '<div class="field"><label for="pfAvoid">Please avoid</label><input id="pfAvoid" data-pref="avoid" maxlength="120" placeholder="Wool, scented products, anything you cannot use" value="' + esc(f.avoid || "") + '"></div>';
+  return h + errHtml() + '<p><button class="btn" data-act="savePref">Save my sizes</button> <button class="btn ghost" data-act="cancelPref">Cancel</button></p>';
+}
+function viewPrefs(me) {
+  var mine = prefOf(me.id), h = '<h2>Sizes &amp; Colors</h2><p>A cheat sheet for Santas: sizes and colors only. Gift ideas stay secret on your lists.</p>';
+  if (ui.editPref) return h + '<h3>My Sizes</h3><p class="lead">Every field is optional. You can change these until Dec 23, 11:59 PM Central.</p>' + prefForm();
+  if (S.prefs_locked) h += '<p><span class="pill red">Locked</span> Sizes and colors could be edited until Dec 23, 11:59 PM Central.</p>' + (!mine ? '<p><button class="btn ghost small" data-act="goPrefs">Add mine anyway</button></p>' : '');
+  else h += hasPref(mine) ? '<p><span class="pill ok">Yours are in</span> &nbsp;<button class="btn ghost small" data-act="goPrefs">Edit my sizes</button></p>' : '<div class="note-box"><b>You have not added yours yet.</b> It takes a minute.<br><button class="btn small" data-act="goPrefs" style="margin-top:10px">Add my sizes</button></div>';
+  h += errHtml() + '<div class="xmas"><div class="lights" aria-hidden="true"></div><table class="xt"><thead><tr><th>Name</th><th>T-Shirt</th><th>Pants</th><th>Shoe</th><th>Favorite Colors</th><th>Please Avoid</th></tr></thead><tbody>';
+  S.players.forEach(function (p) {
+    var f = prefOf(p.id), nm = '<td class="nm">' + esc(p.name) + (p.id === me.id ? ' <span class="pill wait">you</span>' : '') + '</td>';
+    if (!hasPref(f)) { h += '<tr>' + nm + '<td colspan="5" class="lead">Not filled in yet</td></tr>'; return; }
+    var cols = PREF_COLORS.filter(function (c) { return f[c[0]]; }).map(function (c) { return '<div class="cl"><b>' + c[1] + ':</b> ' + esc(f[c[0]]) + '</div>'; }).join("");
+    h += '<tr>' + nm
+      + '<td data-l="T-shirt">' + (f.shirt ? '<span class="orn">' + esc(f.shirt) + '</span>' : '<span class="lead">&ndash;</span>') + '</td>'
+      + '<td data-l="Pants"><span class="sz">' + (f.pants ? esc(f.pants) : '<span class="lead">&ndash;</span>') + '</span></td>'
+      + '<td data-l="Shoe"><span class="sz">' + (f.shoe ? esc(f.shoe) : '<span class="lead">&ndash;</span>') + '</span></td>'
+      + '<td data-l="Favorite colors">' + (cols || '<span class="lead">&ndash;</span>') + '</td>'
+      + '<td data-l="Please avoid">' + (f.avoid ? esc(f.avoid) : '<span class="lead">&ndash;</span>') + '</td></tr>';
+  });
+  return h + '</tbody></table></div>';
+}
 
 /* ---------- signed-out screens ---------- */
 function viewAuth() {
@@ -179,15 +224,15 @@ function viewHome(me) {
     var late = S.game.drawn, left = S.players.filter(function (p) { return !p.registered; }).length;
     return '<h2>You Are In, ' + esc(first(me.name)) + '</h2><p>' + (late ? 'The draw has already run, so the organizer will redraw everyone to include you. You will get an email when your matches are ready.' : 'Your three Secret Santa assignments will appear here after the organizer runs the draw. You will get an email when they are ready.') + '</p>'
       + '<p>' + (late ? '<span class="pill wait">Waiting for the redraw</span>' : '<span class="pill wait">Waiting for the draw</span>') + ' &nbsp;' + (left ? left + " of " + S.players.length + " players still need to register." : "Everyone is registered.") + '</p>'
-      + '<p class="lead">Start thinking: $100 for your main person, $25 each for two more, gift receipts on everything.</p>' + homeCd();
+      + '<p class="lead">Start thinking: $100 for your main person, $25 each for two more, gift receipts on everything.</p>' + prefBanner(me) + homeCd();
   }
   var h = '<h2>Your Secret Santas</h2><p>Tap each gift to unwrap it. Check that nobody is looking over your shoulder first. The gifts wrap themselves again when you leave this tab.</p><div class="tags">';
   S.my_matches.forEach(function (m, i) {
     var isMain = m.kind === "main", role = isMain ? "Main Secret Santa" : "Sub Secret Santa", open = !!ui.opened[i], who = P(m.recipient_id);
-    h += '<div class="tag ' + (isMain ? "main" : "") + (open ? " open" : "") + '"><div class="role">' + role + '</div><div class="who">' + (open && who ? esc(who.name) : "&nbsp;") + '</div><div class="bud">Budget ' + (isMain ? "$100" : "$25") + ' &middot; gift receipt required</div>'
+    h += '<div class="tag ' + (isMain ? "main" : "") + (open ? " open" : "") + '"><div class="role">' + role + '</div><div class="who">' + (open && who ? esc(who.name) : "&nbsp;") + '</div><div class="bud">Budget ' + (isMain ? "$100" : "$25") + ' &middot; gift receipt required</div><div class="pf">' + (open && who ? prefMini(who.id) : "") + '</div>'
       + '<button class="wrapb" data-act="unwrap" data-i="' + i + '" aria-label="Unwrap your ' + role + '"' + (open ? ' tabindex="-1" aria-hidden="true"' : '') + '><span>Tap to unwrap</span></button></div>';
   });
-  return h + '</div><p class="lead" style="margin-top:18px">You will not see their lists before the exchange, so buy what you think they would love.</p>' + homeCd();
+  return h + '</div><p class="lead" style="margin-top:18px">You will not see their lists before the exchange, so buy what you think they would love. Their sizes and colors appear once you unwrap them.</p>' + prefBanner(me) + homeCd();
 }
 function viewMyList(me) {
   var locked = !!S.game.lists_locked, L = S.my_lists || { main: [], sub: [] }, h = '<h2>My Lists</h2>';
@@ -346,12 +391,12 @@ function renderInner() {
     }
     return solo(viewRegister(me));
   }
-  var T = [["home", "My Santas"], ["mylist", "My Lists"], ["rules", "Rules"], ["lists", "Lists", !S.game.lists_open ? '<span class="lock">locked</span>' : (!S.game.revealed ? '<span class="lock">guessing</span>' : '')], ["board", "Leaderboard"]];
+  var T = [["home", "My Santas"], ["mylist", "My Lists"], ["prefs", "Sizes &amp; Colors"], ["rules", "Rules"], ["lists", "Lists", !S.game.lists_open ? '<span class="lock">locked</span>' : (!S.game.revealed ? '<span class="lock">guessing</span>' : '')], ["board", "Leaderboard"]];
   if (me.is_organizer) T.push(["org", "Organizer"]);
   if (!T.some(function (t) { return t[0] === ui.tab; })) ui.tab = "home";
   tabsHtml(T);
   $("panel").className = "card";
-  $("panel").innerHTML = ui.tab === "home" ? viewHome(me) : ui.tab === "mylist" ? viewMyList(me) : ui.tab === "rules" ? '<h2>How the Game Works</h2>' + rulesHtml() : ui.tab === "lists" ? viewLists(me) : ui.tab === "board" ? viewBoard(me) : viewOrganizer();
+  $("panel").innerHTML = ui.tab === "home" ? viewHome(me) : ui.tab === "mylist" ? viewMyList(me) : ui.tab === "prefs" ? viewPrefs(me) : ui.tab === "rules" ? '<h2>How the Game Works</h2>' + rulesHtml() : ui.tab === "lists" ? viewLists(me) : ui.tab === "board" ? viewBoard(me) : viewOrganizer();
 }
 function modal(html) { $("modal").innerHTML = html ? '<div class="modal" role="dialog" aria-modal="true"><div class="box">' + html + '</div></div>' : ""; }
 function confirmBox(title, body, yes, act, extra) { modal('<h3>' + title + '</h3><p>' + body + '</p><p style="margin-top:16px"><button class="btn" data-act="' + act + '"' + (extra || "") + '>' + yes + '</button> <button class="btn ghost" data-act="closeModal">Not yet</button></p>'); }
@@ -369,7 +414,10 @@ async function run(fn) {
   if (!S || ui.err) render();
 }
 var A = {
-  tab: function (e) { ui.opened = {}; ui.tab = e.dataset.tab; ui.err = ""; ui.msg = ""; ui.addErr = ""; ui.editList = false; render(); },
+  tab: function (e) { ui.opened = {}; ui.tab = e.dataset.tab; ui.err = ""; ui.msg = ""; ui.addErr = ""; ui.editList = false; ui.editPref = false; render(); },
+  goPrefs: function () { var f = prefOf(S.me.id) || {}; ui.pf = {}; PREF_KEYS.forEach(function (k) { ui.pf[k] = f[k] || ""; }); ui.opened = {}; ui.tab = "prefs"; ui.editPref = true; ui.err = ""; ui.msg = ""; render(); },
+  cancelPref: function () { ui.editPref = false; ui.err = ""; render(); },
+  savePref: function () { run(async function () { await rpc("save_prefs", { p: ui.pf }); ui.editPref = false; ui.msg = "Saved. Your Santas can see these now."; }); },
   retry: function () { run(async function () {}); },
   openLink: function () {
     var L = ui.link;
@@ -427,7 +475,7 @@ var A = {
   editList: function () { var L = S.my_lists || { main: ["", "", ""], sub: ["", "", ""] }; ui.editList = true; ui.draft.list = L.main.slice(); ui.draft.sub = L.sub.slice(); ui.err = ""; render(); },
   cancelList: function () { ui.editList = false; ui.err = ""; render(); },
   saveList: function () { run(async function () { await rpc("save_lists", { p_main: clean(ui.draft.list), p_sub: clean(ui.draft.sub) }); ui.editList = false; }); },
-  unwrap: function (e) { ui.opened[e.dataset.i] = true; var m = S.my_matches[+e.dataset.i], who = P(m.recipient_id); e.parentNode.classList.add("open"); e.setAttribute("tabindex", "-1"); e.parentNode.querySelector(".who").textContent = who ? who.name : ""; },
+  unwrap: function (e) { ui.opened[e.dataset.i] = true; var m = S.my_matches[+e.dataset.i], who = P(m.recipient_id); e.parentNode.classList.add("open"); e.setAttribute("tabindex", "-1"); e.parentNode.querySelector(".who").textContent = who ? who.name : ""; var pfEl = e.parentNode.querySelector(".pf"); if (pfEl && who) pfEl.innerHTML = prefMini(who.id); },
   submitGuesses: function () {
     var need = (S.anon_lists || []).map(function (l) { return l.pos; }), vals = need.map(function (p) { return ui.g[p] || ""; });
     if (vals.some(function (v) { return !v; })) { ui.err = "Pick a name for every list."; return render(); }
@@ -480,12 +528,14 @@ document.addEventListener("input", function (ev) {
   else if (t.dataset.list !== undefined) ui.draft.list[+t.dataset.list] = t.value;
   else if (t.dataset.sub !== undefined) ui.draft.sub[+t.dataset.sub] = t.value;
   else if (t.dataset.auth === "email") ui.authEmail = t.value;
+  else if (t.dataset.pref) ui.pf[t.dataset.pref] = t.value;
 });
 document.addEventListener("change", function (ev) {
   var t = ev.target;
   if (t.name === "mode") { ui.mode = t.value; render(); }
   else if (t.name === "kick") { ui.kick = t.value; render(); }
   else if (t.id === "exAt") { var ms = centralToMs(t.value); if (!isNaN(ms)) run(async function () { await rpc("set_exchange", { p_at: new Date(ms).toISOString() }); }); }
+  else if (t.dataset.pref) { ui.pf[t.dataset.pref] = t.value; }
   else if (t.dataset.guess !== undefined) { ui.g[t.dataset.guess] = t.value; syncGuess(); }
   else if (t.dataset.giver) { var g = t.dataset.giver, r = t.dataset.recipient, v = +t.value, id = t.id; run(async function () { await rpc("set_score", { p_giver: g, p_recipient: r, p_points: v }); }).then(function () { var again = document.getElementById(id); if (again) again.focus(); }); }
 });

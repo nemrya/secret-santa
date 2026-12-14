@@ -58,6 +58,20 @@ create table if not exists public.guess_done (
   at         timestamptz not null default now()
 );
 
+-- Sizes and color preferences that Secret Santas can refer to when shopping. Visible to every player.
+create table if not exists public.prefs (
+  player_id     uuid primary key references public.players(id) on delete cascade,
+  shirt         text check (shirt in ('XS','S','M','L','XL','XXL')),
+  pants         text,
+  shoe          text,
+  c_shirts      text,
+  c_socks       text,
+  c_pants       text,
+  c_accessories text,
+  avoid         text,
+  updated_at    timestamptz not null default now()
+);
+
 -- Main pairings from past years, so next year's draw can avoid repeats.
 create table if not exists public.history (
   year            int  not null,
@@ -73,9 +87,10 @@ alter table public.assignments enable row level security;
 alter table public.guesses     enable row level security;
 alter table public.guess_done  enable row level security;
 alter table public.history     enable row level security;
+alter table public.prefs       enable row level security;
 
 revoke all on public.game, public.players, public.lists, public.assignments,
-              public.guesses, public.guess_done, public.history from anon, authenticated;
+              public.guesses, public.guess_done, public.history, public.prefs from anon, authenticated;
 
 -- ---------------------------------------------------------------- internal helpers (not reachable from the website)
 create or replace function app.me() returns public.players
@@ -241,6 +256,12 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object('recipient_id', a.recipient_id, 'kind', a.kind)
                                 order by a.kind, a.recipient_id), '[]'::jsonb)
       from public.assignments a where a.giver_id = me.id),
+    'prefs', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'player_id', f.player_id, 'shirt', f.shirt, 'pants', f.pants, 'shoe', f.shoe, 'c_shirts', f.c_shirts,
+        'c_socks', f.c_socks, 'c_pants', f.c_pants, 'c_accessories', f.c_accessories, 'avoid', f.avoid)), '[]'::jsonb)
+      from public.prefs f),
+    'prefs_locked', now() >= g.add_cutoff,
     'my_guess_done', exists (select 1 from public.guess_done d where d.guesser_id = me.id),
     'board', (
       select coalesce(jsonb_agg(jsonb_build_object(
@@ -304,6 +325,38 @@ begin
   insert into public.lists (player_id, main, sub) values (me.id, m, s)
     on conflict (player_id) do update set main = excluded.main, sub = excluded.sub, updated_at = now();
   update public.players set registered_at = coalesce(registered_at, now()) where id = me.id;
+  return true;
+end $$;
+
+-- Save the caller's own sizes and color preferences. Every field is optional.
+create or replace function public.save_prefs(p jsonb) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  me public.players := app.me();
+  v_shirt text := nullif(upper(btrim(coalesce(p ->> 'shirt', ''))), '');
+  v text[]; k text; lim int; i int := 0;
+  keys text[] := array['pants','shoe','c_shirts','c_socks','c_pants','c_accessories','avoid'];
+  lims int[]  := array[12, 12, 60, 60, 60, 60, 120];
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then raise exception 'Nothing to save.'; end if;
+  -- Editing stops at the cutoff. Someone who has not filled anything in yet can still do it once.
+  if now() >= (select add_cutoff from public.game where id = 1)
+     and exists (select 1 from public.prefs where player_id = me.id) then
+    raise exception 'Sizes and colors are locked. They could be edited until December 23.';
+  end if;
+  if v_shirt is not null and v_shirt not in ('XS','S','M','L','XL','XXL') then
+    raise exception 'Pick a T-shirt size from the list.';
+  end if;
+  v := '{}';
+  foreach k in array keys loop
+    i := i + 1; lim := lims[i];
+    v := array_append(v, nullif(left(btrim(regexp_replace(coalesce(p ->> k, ''), '\s+', ' ', 'g')), lim), ''));
+  end loop;
+  insert into public.prefs (player_id, shirt, pants, shoe, c_shirts, c_socks, c_pants, c_accessories, avoid)
+    values (me.id, v_shirt, v[1], v[2], v[3], v[4], v[5], v[6], v[7])
+    on conflict (player_id) do update set shirt = excluded.shirt, pants = excluded.pants, shoe = excluded.shoe,
+      c_shirts = excluded.c_shirts, c_socks = excluded.c_socks, c_pants = excluded.c_pants,
+      c_accessories = excluded.c_accessories, avoid = excluded.avoid, updated_at = now();
   return true;
 end $$;
 
@@ -485,7 +538,7 @@ revoke all on schema app from public, anon, authenticated;
 
 revoke execute on function
   public.link_kind(text), public.ping(), public.get_state(), public.save_lists(text[], text[]),
-  public.kickoff(), public.add_player(text, text, uuid), public.remove_player(uuid),
+  public.save_prefs(jsonb), public.kickoff(), public.add_player(text, text, uuid), public.remove_player(uuid),
   public.set_exchange(timestamptz), public.run_draw(), public.submit_guesses(jsonb),
   public.force_reveal(), public.set_score(uuid, uuid, int), public.close_year(),
   public.secret_santa_check_signup()
@@ -493,7 +546,7 @@ from public, anon, authenticated;
 
 grant execute on function public.link_kind(text), public.ping() to anon, authenticated;
 grant execute on function
-  public.get_state(), public.save_lists(text[], text[]), public.kickoff(),
+  public.get_state(), public.save_lists(text[], text[]), public.save_prefs(jsonb), public.kickoff(),
   public.add_player(text, text, uuid), public.remove_player(uuid), public.set_exchange(timestamptz),
   public.run_draw(), public.submit_guesses(jsonb), public.force_reveal(),
   public.set_score(uuid, uuid, int), public.close_year()

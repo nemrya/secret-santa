@@ -125,6 +125,23 @@ summary{cursor:pointer;font-weight:700}
 .me button{background:transparent;color:#d7e0da;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:4px 10px;cursor:pointer;font-size:13px}
 .me button:hover{border-color:var(--gold)}
 .pill,.btn.small{white-space:nowrap}
+.tag .pf{font-size:14px;margin-top:6px;min-height:1px}
+.xmas{border:2px solid var(--berry);border-radius:14px;overflow:hidden;background:var(--snow);margin-top:18px;box-shadow:0 6px 0 -2px var(--gold)}
+.xmas::before{content:"";display:block;height:12px;background:repeating-linear-gradient(135deg,var(--berry) 0 12px,var(--snow) 12px 24px)}
+.lights{height:26px;background:radial-gradient(circle at 12px 14px,#e23b46 6px,transparent 7px) 0 0/78px 26px,radial-gradient(circle at 38px 17px,#e8c15a 6px,transparent 7px) 0 0/78px 26px,radial-gradient(circle at 64px 14px,#4fae78 6px,transparent 7px) 0 0/78px 26px,linear-gradient(#c8a04a,#c8a04a) 0 6px/100% 2px no-repeat,var(--pine)}
+.xt{width:100%;border-collapse:collapse}
+.xt thead th{background:var(--pine);color:var(--gold);font-family:var(--display);font-weight:400;font-size:15px;letter-spacing:.05em;text-transform:none;padding:12px;border-bottom:3px solid var(--gold);white-space:nowrap}
+.xt tbody tr:nth-child(odd){background:#fdf8ee}
+.xt tbody tr:nth-child(even){background:#eef5ee}
+.xt td{border-bottom:1px dashed #d9cdb3;padding:14px 12px;vertical-align:middle}
+.xt tbody tr:last-child td{border-bottom:none}
+.xt .nm{font-family:var(--display);font-size:18px;line-height:1.2}
+.xt .sz{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.xt .cl{margin:2px 0}.xt .cl b{color:var(--berry-dk)}
+.orn{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--berry);color:#fff;font-weight:700;font-size:15px;position:relative;margin-top:9px;box-shadow:inset -5px -6px 0 rgba(0,0,0,.15),inset 4px 4px 0 rgba(255,255,255,.2)}
+.orn::before{content:"";position:absolute;top:-9px;left:50%;width:14px;height:10px;margin-left:-7px;background:var(--gold);border-radius:3px 3px 0 0}
+.xt tbody tr:nth-child(even) .orn{background:var(--ok)}
+@media (max-width:720px){.xt thead{display:none}.xt,.xt tbody,.xt tr,.xt td{display:block;width:100%}.xt tr{padding:14px 14px 8px;border-bottom:3px solid var(--gold)}.xt tbody tr:last-child{border-bottom:none}.xt td{border:none;padding:5px 0}.xt td[data-l]::before{content:attr(data-l);display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}.xt .nm{font-size:22px;padding-bottom:6px}}
 .linkbtn{background:none;border:none;color:var(--berry);font-weight:600;text-decoration:underline;cursor:pointer;padding:0}
 .ok-msg{color:var(--ok);font-weight:600;font-size:14px;margin:8px 0}
 .mailrows{margin:10px 0;padding:0;list-style:none;font-size:14px}
